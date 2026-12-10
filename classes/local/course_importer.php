@@ -55,32 +55,11 @@ class course_importer {
         $existing = $this->find_existing($oldid, $data);
         if ($existing) {
             $this->mapping->set('course', $oldid, (int)$existing->id);
-            $filesadded = 0;
-            if (!empty($this->options['importcourses'])) {
-                $hash = $this->get_backup_hash($data);
-                if ($hash) {
-                    try {
-                        $filesadded = $this->restore_missing_files($existing, $hash, $oldid);
-                    } catch (\Throwable $e) {
-                        $this->job->log('warning', get_string('error:restorefailed', 'tool_centricmigrate', $e->getMessage()),
-                            'course', $oldid);
-                    }
-                }
-            }
-            if ($filesadded > 0) {
-                $this->job->bump_count('course', 'updated');
-                $this->job->log('info', get_string('log:coursefilesrestored', 'tool_centricmigrate', [
-                    'shortname' => $existing->shortname,
-                    'newid' => $existing->id,
-                    'count' => $filesadded,
-                ]), 'course', $oldid);
-            } else {
-                $this->job->bump_count('course', 'mapped');
-                $this->job->log('info', get_string('log:coursemapped', 'tool_centricmigrate', [
-                    'shortname' => $existing->shortname,
-                    'newid' => $existing->id,
-                ]), 'course', $oldid);
-            }
+            $this->job->bump_count('course', 'skipped');
+            $this->job->log('info', get_string('log:courseexisting', 'tool_centricmigrate', [
+                'shortname' => $existing->shortname,
+                'newid' => $existing->id,
+            ]), 'course', $oldid);
             return true;
         }
 
@@ -135,7 +114,7 @@ class course_importer {
 
         $idnumber = trim((string)xml::value($data['idnumber'] ?? ''));
         if ($idnumber !== '') {
-            $course = $DB->get_record('course', ['idnumber' => $idnumber]);
+            $course = $this->get_unique_course(['idnumber' => $idnumber]);
             if ($course) {
                 return $course;
             }
@@ -143,16 +122,24 @@ class course_importer {
 
         $shortname = trim((string)xml::value($data['shortname'] ?? ''));
         if ($shortname !== '') {
-            $course = $DB->get_record('course', ['shortname' => $shortname]);
+            $course = $this->get_unique_course(['shortname' => $shortname]);
             if ($course) {
                 return $course;
             }
         }
 
         $stable = 'wp-c-' . $oldid;
-        $course = $DB->get_record('course', ['shortname' => $stable]);
+        $course = $this->get_unique_course(['shortname' => $stable]);
         if ($course) {
             return $course;
+        }
+
+        $fullname = trim((string)xml::value($data['fullname'] ?? ''));
+        if ($fullname !== '' && $fullname !== 'Imported course') {
+            $course = $this->get_unique_course(['fullname' => $fullname]);
+            if ($course) {
+                return $course;
+            }
         }
 
         return null;
@@ -679,17 +666,37 @@ class course_importer {
      * @param int $oldid
      * @return string
      */
-    protected function unique_shortname(string $shortname, int $oldid): string {
+    /**
+     * Return a course only when the conditions match exactly one record (id 1 is the site course).
+     *
+     * @param array $conditions
+     * @return \stdClass|null
+     */
+    protected function get_unique_course(array $conditions): ?\stdClass {
         global $DB;
 
-        if ($shortname === '') {
-            $shortname = 'wp-c-' . $oldid;
+        $courses = $DB->get_records('course', $conditions, 'id ASC');
+        foreach ($courses as $key => $course) {
+            if ((int)$course->id <= 1) {
+                unset($courses[$key]);
+            }
         }
-        $base = $shortname;
-        $i = 2;
-        while ($DB->record_exists('course', ['shortname' => $shortname])) {
-            $shortname = \core_text::substr($base, 0, 200) . '_' . $i;
-            $i++;
+        if (count($courses) !== 1) {
+            return null;
+        }
+        return reset($courses);
+    }
+
+    /**
+     * Keep the exported shortname. Never invent a _2 copy of an existing course.
+     *
+     * @param string $shortname
+     * @param int $oldid
+     * @return string
+     */
+    protected function unique_shortname(string $shortname, int $oldid): string {
+        if ($shortname === '') {
+            return 'wp-c-' . $oldid;
         }
         return $shortname;
     }

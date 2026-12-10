@@ -4,7 +4,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'tool_centricmigrate';
-$plugin->version   = 2026121000;
+$plugin->version   = 2026121001;
 $plugin->release   = '1.0.0';
 $plugin->maturity  = MATURITY_ALPHA;
 $plugin->requires  = 2022112800;

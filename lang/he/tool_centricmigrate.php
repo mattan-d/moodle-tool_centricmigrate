@@ -87,6 +87,7 @@ $string['stepprograms'] = 'תוכניות';
 $string['stepallocations'] = 'שיוכים';
 $string['stepdone'] = 'הושלם';
 
+$string['needsupgrade'] = 'התוסף אינו מותקן או ממתין לשדרוג. פתחו ניהול האתר ← הודעות, השלימו את השדרוג, ואז חזרו לכאן.';
 $string['error:capability'] = 'אין לך הרשאה לייבא גיבויי Workplace.';
 $string['error:unzip'] = 'לא ניתן לפתוח את קובץ ה-zip.';
 $string['error:localprogram'] = 'לא ניתן לייבא תוכניות כי local_program אינו זמין.';

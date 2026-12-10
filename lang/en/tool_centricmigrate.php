@@ -87,6 +87,7 @@ $string['stepprograms'] = 'Programs';
 $string['stepallocations'] = 'Program allocations';
 $string['stepdone'] = 'Done';
 
+$string['needsupgrade'] = 'This plugin is not installed or needs an upgrade. Open Site administration → Notifications, complete the upgrade, then return here.';
 $string['error:capability'] = 'You do not have permission to import Workplace backups.';
 $string['error:unzip'] = 'Could not open the zip package.';
 $string['error:localprogram'] = 'Cannot import programs because local_program is not available.';

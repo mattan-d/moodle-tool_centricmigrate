@@ -15,14 +15,24 @@ use tool_centricmigrate\processor;
 core_php_time_limit::raise(HOURSECS);
 raise_memory_limit(MEMORY_HUGE);
 
-admin_externalpage_setup('tool_centricmigrate');
+$context = context_system::instance();
+require_login();
+tool_centricmigrate_require_access($context);
+tool_centricmigrate_setup_admin_page();
 
 $jobid = optional_param('jobid', 0, PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHANUMEXT);
-$context = context_system::instance();
-require_capability('tool/centricmigrate:import', $context);
 
 $PAGE->set_url(new moodle_url('/admin/tool/centricmigrate/index.php', $jobid ? ['jobid' => $jobid] : []));
+
+if (!tool_centricmigrate_is_ready()) {
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('uploadheading', 'tool_centricmigrate'));
+    echo $OUTPUT->notification(get_string('needsupgrade', 'tool_centricmigrate'), \core\output\notification::NOTIFY_ERROR);
+    echo $OUTPUT->single_button(new moodle_url('/admin/index.php'), get_string('notifications', 'admin'), 'get');
+    echo $OUTPUT->footer();
+    exit;
+}
 
 if ($jobid && $action === 'run') {
     require_sesskey();
@@ -155,6 +165,62 @@ echo html_writer::div(get_string('uploadintro', 'tool_centricmigrate'), 'mb-3');
 echo html_writer::div(get_string('clihelp', 'tool_centricmigrate'), 'alert alert-info');
 $uploadform->display();
 echo $OUTPUT->footer();
+
+/**
+ * Site admins and managers with the import cap may use this tool.
+ * Missing capabilities (plugin not upgraded yet) must not lock out site admins.
+ *
+ * @param context $context
+ */
+function tool_centricmigrate_require_access(context $context): void {
+    if (is_siteadmin() || has_capability('moodle/site:config', $context)) {
+        return;
+    }
+    if (get_capability_info('tool/centricmigrate:import')
+            && has_capability('tool/centricmigrate:import', $context)) {
+        return;
+    }
+    throw new moodle_exception('error:capability', 'tool_centricmigrate');
+}
+
+/**
+ * Register the admin layout. Do not require the page to already exist in the admin tree
+ * (Moodle skips settings.php until the plugin is installed/upgraded).
+ */
+function tool_centricmigrate_setup_admin_page(): void {
+    global $PAGE, $SITE;
+
+    try {
+        admin_externalpage_setup('tool_centricmigrate');
+        return;
+    } catch (Throwable $e) {
+        // Plugin pending upgrade, or the admin node is not registered yet.
+    }
+
+    $PAGE->set_context(context_system::instance());
+    $PAGE->set_pagelayout('admin');
+    $PAGE->set_title(get_string('pluginname', 'tool_centricmigrate'));
+    $PAGE->set_heading($SITE->fullname);
+}
+
+/**
+ * True when install/upgrade finished and job tables exist.
+ *
+ * @return bool
+ */
+function tool_centricmigrate_is_ready(): bool {
+    global $DB;
+
+    try {
+        $info = core_plugin_manager::instance()->get_plugin_info('tool_centricmigrate');
+        if (!$info || !$info->is_installed_and_upgraded()) {
+            return false;
+        }
+        return $DB->get_manager()->table_exists('tool_centricmigrate_job');
+    } catch (Throwable $e) {
+        return false;
+    }
+}
 
 /**
  * Ensure the current user owns the job (or is an admin).

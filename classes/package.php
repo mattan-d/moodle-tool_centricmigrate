@@ -44,6 +44,9 @@ class package implements \IteratorAggregate {
     /** @var string users|categories */
     protected $csvkind = '';
 
+    /** @var array|null olduserid => display name from cohort_members */
+    protected $memberfullnames = null;
+
     /**
      * @param string $filepath Absolute path to a Workplace zip or user CSV.
      */
@@ -296,12 +299,82 @@ class package implements \IteratorAggregate {
     }
 
     /**
+     * Queue of users to import: full records first, then mapping-only stubs
+     * (system-cohorts exports have mappings/user but no data/user).
+     *
+     * @return array[] each ['id' => int, 'section' => 'data'|'mappings']
+     */
+    public function get_user_import_queue(): array {
+        $queue = [];
+        $datafiles = $this->get_entity_files('user');
+        foreach ($datafiles as $id => $unused) {
+            $queue[] = ['id' => (int)$id, 'section' => 'data'];
+        }
+        foreach ($this->get_entity_files('user', 'mappings') as $id => $unused) {
+            if (!isset($datafiles[$id])) {
+                $queue[] = ['id' => (int)$id, 'section' => 'mappings'];
+            }
+        }
+        return $queue;
+    }
+
+    /**
+     * Display name for a mapped user, taken from cohort_members.userfullname.
+     *
+     * @param int $olduserid
+     * @return string
+     */
+    public function get_user_fullname(int $olduserid): string {
+        $names = $this->member_user_fullnames();
+        return $names[$olduserid] ?? '';
+    }
+
+    /**
+     * Split a display name into firstname / lastname.
+     *
+     * @param string $fullname
+     * @return string[] [firstname, lastname]
+     */
+    public static function split_fullname(string $fullname): array {
+        $fullname = trim(preg_replace('/\s+/u', ' ', $fullname) ?? '');
+        if ($fullname === '') {
+            return ['', ''];
+        }
+        $parts = explode(' ', $fullname, 2);
+        $first = $parts[0];
+        $last = $parts[1] ?? $parts[0];
+        return [$first, $last];
+    }
+
+    /**
+     * Human-readable exporter label for preview.
+     *
+     * @return string
+     */
+    public function get_exporter_label(): string {
+        $exporter = $this->get_exporter();
+        $known = [
+            'csv_users' => 'csvusers',
+            'csv_categories' => 'csvcategories',
+            'tool_wp\\tool_wp\\exporter\\cohorts' => 'exportercohorts',
+            'tool_wp\\tool_wp\\exporter\\users' => 'exporterusers',
+            'tool_wp\\tool_wp\\exporter\\courses' => 'exportercourses',
+            'tool_wp\\tool_wp\\exporter\\programs' => 'exporterprograms',
+        ];
+        if (isset($known[$exporter]) && get_string_manager()->string_exists($known[$exporter], 'tool_centricmigrate')) {
+            return get_string($known[$exporter], 'tool_centricmigrate');
+        }
+        return $exporter;
+    }
+
+    /**
      * @return array
      */
     public function summarize(): array {
         return [
             'siteidentifier' => $this->get_siteidentifier(),
             'exporter' => $this->get_exporter(),
+            'exporterlabel' => $this->get_exporter_label(),
             'wwwroot' => (string)($this->get_manifest()['wwwroot'] ?? ''),
             'release' => (string)($this->get_manifest()['release'] ?? ''),
             'createdbyname' => (string)($this->get_manifest()['createdbyname'] ?? ''),
@@ -318,6 +391,24 @@ class package implements \IteratorAggregate {
             'format' => $this->format,
             'csvkind' => $this->csvkind,
         ];
+    }
+
+    /**
+     * @return array olduserid => fullname
+     */
+    protected function member_user_fullnames(): array {
+        if ($this->memberfullnames !== null) {
+            return $this->memberfullnames;
+        }
+        $this->memberfullnames = [];
+        foreach ($this->iterate_entities('cohort_members') as $data) {
+            $userid = xml::int($data['userid'] ?? 0);
+            $name = trim((string)xml::value($data['userfullname'] ?? ''));
+            if ($userid > 0 && $name !== '' && !isset($this->memberfullnames[$userid])) {
+                $this->memberfullnames[$userid] = $name;
+            }
+        }
+        return $this->memberfullnames;
     }
 
     /**

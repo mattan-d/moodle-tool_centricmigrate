@@ -115,7 +115,7 @@ class processor {
             return $label . ': ' . min($cursor, $total) . ' / ' . $total;
         }
         if ($step === job::STEP_USERS) {
-            $total = $this->package->count_entities('user');
+            $total = count($this->package->get_user_import_queue());
             return $label . ': ' . min($cursor, $total) . ' / ' . $total;
         }
         if ($step === job::STEP_CATEGORIES) {
@@ -135,30 +135,30 @@ class processor {
             return;
         }
 
-        $ids = array_keys($this->package->get_entity_files('user'));
+        $queue = $this->package->get_user_import_queue();
         $cursor = $this->job->get_cursor();
-        $limit = $cli ? count($ids) : self::BATCH_FAST;
+        $limit = $cli ? count($queue) : self::BATCH_FAST;
         $importer = new user_importer($this->package, $this->mapping, $this->job, $options);
 
         $processed = 0;
-        while ($cursor < count($ids) && $processed < $limit) {
-            $oldid = (int)$ids[$cursor];
-            $data = $this->package->read_entity('user', $oldid);
+        while ($cursor < count($queue) && $processed < $limit) {
+            $item = $queue[$cursor];
+            $oldid = (int)$item['id'];
+            $section = $item['section'] ?? 'data';
+            $data = $this->package->read_entity('user', $oldid, $section);
             if ($data) {
-                $importer->import_user($oldid, $data);
+                if ($section === 'mappings') {
+                    $importer->import_mapping_user($oldid, $data);
+                } else {
+                    $importer->import_user($oldid, $data);
+                }
             }
             $cursor++;
             $processed++;
         }
         $this->job->set_progress(job::STEP_USERS, $cursor);
 
-        if ($cursor >= count($ids)) {
-            foreach ($this->package->iterate_entities('user', 'mappings') as $oldid => $data) {
-                if ($this->mapping->get('user', $oldid)) {
-                    continue;
-                }
-                $importer->map_existing_user($oldid, $data, true);
-            }
+        if ($cursor >= count($queue)) {
             $this->advance(job::STEP_USERS, $options);
         }
     }
@@ -281,7 +281,8 @@ class processor {
     protected function next_needed_step(string $step, array $options): string {
         $summary = $this->package->summarize();
         $checks = [
-            job::STEP_USERS => !empty($options['importusers']) && $summary['users'] > 0,
+            job::STEP_USERS => !empty($options['importusers'])
+                && ($summary['users'] > 0 || !empty($summary['usermappings'])),
             job::STEP_COHORTS => !empty($options['importcohorts']) && $summary['cohorts'] > 0,
             job::STEP_MEMBERS => !empty($options['importcohortmembers']) && $summary['cohortmembers'] > 0,
             job::STEP_CATEGORIES => !empty($options['importcategories']) && !empty($summary['categories']),

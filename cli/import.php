@@ -40,7 +40,8 @@ if ($unrecognized) {
 
 if ($options['help'] || empty($options['file'])) {
     $help = <<<EOT
-Import a Moodle Workplace migration zip, a user CSV, or a course category CSV.
+Import a Moodle Workplace migration zip (programs, courses, users, or system cohorts),
+a user CSV, or a course category CSV.
 
 Options:
 -h, --help                  Print this help
@@ -60,6 +61,7 @@ Options:
 
 Example:
 \$ php admin/tool/centricmigrate/cli/import.php --file=/path/to/programs-export.zip
+\$ php admin/tool/centricmigrate/cli/import.php --file=/path/to/cohorts-export.zip
 \$ php admin/tool/centricmigrate/cli/import.php --file=/path/to/users.csv
 \$ php admin/tool/centricmigrate/cli/import.php --file=/path/to/categories.csv
 
@@ -90,8 +92,9 @@ $summary = $package->summarize();
 $package->close();
 
 cli_writeln('Source: ' . $summary['wwwroot']);
-cli_writeln('Exporter: ' . $summary['exporter']);
-cli_writeln('Users: ' . $summary['users'] . ', cohorts: ' . $summary['cohorts'] .
+cli_writeln('Exporter: ' . ($summary['exporterlabel'] ?? $summary['exporter']));
+cli_writeln('Users: ' . $summary['users'] . ', user mappings: ' . ($summary['usermappings'] ?? 0) .
+    ', cohorts: ' . $summary['cohorts'] . ', members: ' . $summary['cohortmembers'] .
     ', courses: ' . $summary['courses'] . ', programs: ' . $summary['programs']);
 
 if (($summary['programs'] || $summary['programusers']) && !program_importer::is_available()) {

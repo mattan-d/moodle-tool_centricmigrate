@@ -90,6 +90,7 @@ class cohort_importer {
             'descriptionformat' => xml::int($data['descriptionformat'] ?? FORMAT_HTML, FORMAT_HTML),
             'visible' => xml::int($data['visible'] ?? 1, 1),
             'component' => '',
+            'theme' => (string)xml::value($data['theme'] ?? ''),
         ];
         if ($cohort->name === '') {
             $cohort->name = 'wp-cohort-' . $oldid;
@@ -192,7 +193,11 @@ class cohort_importer {
         if (!$stub) {
             return null;
         }
-        $importer = new user_importer($this->package, $this->mapping, $this->job, []);
+        $importer = new user_importer($this->package, $this->mapping, $this->job, $this->job->get_options());
+        if (!empty($this->job->get_options()['importusers'])) {
+            $importer->import_mapping_user($olduserid, $stub);
+            return $this->mapping->get('user', $olduserid) ?: null;
+        }
         $user = $importer->map_existing_user($olduserid, $stub);
         return $user ? (int)$user->id : null;
     }

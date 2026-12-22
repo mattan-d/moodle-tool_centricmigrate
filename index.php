@@ -246,20 +246,15 @@ function render_package_preview(array $summary): string {
     if (!$iscsv) {
         $table->data[] = [get_string('sourceinfo', 'tool_centricmigrate'), s($summary['wwwroot'])];
     }
-    $csvlbl = $summary['exporter'] ?? '';
-    if ($csvlbl === 'csv_categories') {
-        $csvlbl = get_string('csvcategories', 'tool_centricmigrate');
-    } else if ($iscsv) {
-        $csvlbl = get_string('csvusers', 'tool_centricmigrate');
-    } else {
-        $csvlbl = s($summary['exporter']);
-    }
-    $table->data[] = [get_string('exporter', 'tool_centricmigrate'), $csvlbl];
+    $table->data[] = [get_string('exporter', 'tool_centricmigrate'), s($summary['exporterlabel'] ?? $summary['exporter'] ?? '')];
     if (!$iscsv) {
         $table->data[] = [get_string('releasedata', 'tool_centricmigrate'), s($summary['release'])];
         $table->data[] = [get_string('createdby', 'tool_centricmigrate'), s($summary['createdbyname'])];
     }
     $table->data[] = [get_string('countusers', 'tool_centricmigrate'), $summary['users']];
+    if (!empty($summary['usermappings']) && empty($summary['users'])) {
+        $table->data[] = [get_string('countusermappings', 'tool_centricmigrate'), (int)$summary['usermappings']];
+    }
     $table->data[] = [get_string('countcategories', 'tool_centricmigrate'), $summary['categories'] ?? 0];
     $table->data[] = [get_string('countcohorts', 'tool_centricmigrate'), $summary['cohorts']];
     $table->data[] = [get_string('countcohortmembers', 'tool_centricmigrate'), $summary['cohortmembers']];

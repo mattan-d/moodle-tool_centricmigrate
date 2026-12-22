@@ -166,6 +166,17 @@ class user_importer {
     }
 
     /**
+     * Import a mapping-only user stub (system-cohorts export has username/email, no full profile).
+     *
+     * @param int $oldid
+     * @param array $data
+     */
+    public function import_mapping_user(int $oldid, array $data): void {
+        $this->apply_member_fullname($oldid, $data);
+        $this->import_user($oldid, $data);
+    }
+
+    /**
      * @param int $oldid
      * @param array $data
      * @param bool $logskip
@@ -233,6 +244,26 @@ class user_importer {
         }
 
         return null;
+    }
+
+    /**
+     * Fill missing first/last name from cohort membership display names.
+     *
+     * @param int $oldid
+     * @param array $data
+     */
+    protected function apply_member_fullname(int $oldid, array &$data): void {
+        $fullname = $this->package->get_user_fullname($oldid);
+        if ($fullname === '') {
+            return;
+        }
+        [$first, $last] = package::split_fullname($fullname);
+        if (trim((string)xml::value($data['firstname'] ?? '')) === '' && $first !== '') {
+            $data['firstname'] = $first;
+        }
+        if (trim((string)xml::value($data['lastname'] ?? '')) === '' && $last !== '') {
+            $data['lastname'] = $last;
+        }
     }
 
     /**

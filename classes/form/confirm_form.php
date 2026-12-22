@@ -24,9 +24,10 @@ class confirm_form extends \moodleform {
 
         $mform->addElement('header', 'importoptions', get_string('importoptions', 'tool_centricmigrate'));
 
-        if (!empty($summary['users'])) {
+        if (!empty($summary['users']) || !empty($summary['usermappings'])) {
             $mform->addElement('advcheckbox', 'importusers', get_string('importusers', 'tool_centricmigrate'));
             $mform->setDefault('importusers', 1);
+            $mform->addHelpButton('importusers', 'importusers', 'tool_centricmigrate');
             $mform->addElement('advcheckbox', 'updateusers', get_string('updateusers', 'tool_centricmigrate'));
             $mform->setDefault('updateusers', 0);
             $mform->addHelpButton('updateusers', 'updateusers', 'tool_centricmigrate');
@@ -42,11 +43,13 @@ class confirm_form extends \moodleform {
         if (!empty($summary['cohorts'])) {
             $mform->addElement('advcheckbox', 'importcohorts', get_string('importcohorts', 'tool_centricmigrate'));
             $mform->setDefault('importcohorts', 1);
+            $mform->addHelpButton('importcohorts', 'importcohorts', 'tool_centricmigrate');
         }
         if (!empty($summary['cohortmembers'])) {
             $mform->addElement('advcheckbox', 'importcohortmembers',
                 get_string('importcohortmembers', 'tool_centricmigrate'));
             $mform->setDefault('importcohortmembers', 1);
+            $mform->addHelpButton('importcohortmembers', 'importcohortmembers', 'tool_centricmigrate');
         }
 
         if (!empty($summary['categories'])) {

@@ -24,6 +24,7 @@ list($options, $unrecognized) = cli_get_params([
     'importcategories' => true,
     'importcourses' => true,
     'coursecategory' => 0,
+    'restoreuserdata' => true,
     'importprograms' => true,
     'importprogramusers' => true,
     'enrolprogramusers' => true,
@@ -55,6 +56,7 @@ Options:
 --importcategories=0|1      Create course categories from a category CSV (default 1)
 --importcourses=0|1         Restore missing courses and copy missing course files (default 1)
 --coursecategory=ID         Category id for restored courses (default site default)
+--restoreuserdata=0|1       Restore enrolments and assignment submissions when a backup has user data (default 1)
 --importprograms=0|1        Import programs into local_program (default 1)
 --importprogramusers=0|1    Import program allocations (default 1)
 --enrolprogramusers=0|1     Enrol allocated users into program courses (default 1)
@@ -89,6 +91,7 @@ raise_memory_limit(MEMORY_HUGE);
 
 $package = new package($filepath);
 $summary = $package->summarize();
+$backups = !empty($summary['courses']) ? (new \tool_centricmigrate\local\backup_inspector($package))->inspect_package() : null;
 $package->close();
 
 cli_writeln('Source: ' . $summary['wwwroot']);
@@ -96,6 +99,16 @@ cli_writeln('Exporter: ' . ($summary['exporterlabel'] ?? $summary['exporter']));
 cli_writeln('Users: ' . $summary['users'] . ', user mappings: ' . ($summary['usermappings'] ?? 0) .
     ', cohorts: ' . $summary['cohorts'] . ', members: ' . $summary['cohortmembers'] .
     ', courses: ' . $summary['courses'] . ', programs: ' . $summary['programs']);
+
+if ($backups) {
+    cli_writeln('Course backups with user data: ' . $backups['totals']['withuserdata'] . '/' . $backups['totals']['courses'] .
+        ', assignments: ' . $backups['totals']['assignments'] . ', submissions: ' . $backups['totals']['submissions']);
+    foreach ($backups['courses'] as $course) {
+        foreach ($course['assignments'] as $assignment) {
+            cli_writeln('  ' . $course['shortname'] . ' / ' . $assignment['name'] . ': ' . $assignment['submissions']);
+        }
+    }
+}
 
 if (($summary['programs'] || $summary['programusers']) && !program_importer::is_available()) {
     cli_writeln(get_string('localprogrammissing', 'tool_centricmigrate'));
@@ -116,6 +129,7 @@ $job = job::create([
         'importcategories' => cli_flag_enabled($options['importcategories'], true),
         'importcourses' => cli_flag_enabled($options['importcourses'], true),
         'coursecategory' => (int)$options['coursecategory'],
+        'restoreuserdata' => cli_flag_enabled($options['restoreuserdata'], true),
         'importprograms' => cli_flag_enabled($options['importprograms'], true) && program_importer::is_available(),
         'importprogramusers' => cli_flag_enabled($options['importprogramusers'], true) && program_importer::is_available(),
         'enrolprogramusers' => cli_flag_enabled($options['enrolprogramusers'], true),

@@ -78,13 +78,28 @@ class course_importer {
             return true;
         }
 
+        $withusers = !empty($this->options['restoreuserdata']);
         try {
-            $newid = $this->restore_from_hash($hash, $data, $oldid);
+            $newid = $this->restore_from_hash($hash, $data, $oldid, $withusers);
         } catch (\Throwable $e) {
-            $this->job->bump_count('course', 'failed');
-            $this->job->log('error', get_string('error:restorefailed', 'tool_centricmigrate', $e->getMessage()),
-                'course', $oldid);
-            return true;
+            if (!$withusers) {
+                $this->job->bump_count('course', 'failed');
+                $this->job->log('error', get_string('error:restorefailed', 'tool_centricmigrate', $e->getMessage()),
+                    'course', $oldid);
+                return true;
+            }
+            $this->job->log('warning', get_string('log:courseuserdatafailed', 'tool_centricmigrate', [
+                'shortname' => (string)xml::value($data['shortname'] ?? $oldid),
+                'error' => $e->getMessage(),
+            ]), 'course', $oldid);
+            try {
+                $newid = $this->restore_from_hash($hash, $data, $oldid, false);
+            } catch (\Throwable $e) {
+                $this->job->bump_count('course', 'failed');
+                $this->job->log('error', get_string('error:restorefailed', 'tool_centricmigrate', $e->getMessage()),
+                    'course', $oldid);
+                return true;
+            }
         }
 
         $this->mapping->set('course', $oldid, $newid);
@@ -150,26 +165,17 @@ class course_importer {
      * @return string|null
      */
     protected function get_backup_hash(array $data): ?string {
-        foreach (xml::files($data) as $file) {
-            $filename = (string)xml::value($file['filename'] ?? '');
-            $filearea = (string)xml::value($file['filearea'] ?? '');
-            if ($filename === 'backup.mbz' || $filearea === 'coursebackup') {
-                $hash = (string)xml::value($file['contenthash'] ?? '');
-                if ($hash !== '') {
-                    return $hash;
-                }
-            }
-        }
-        return null;
+        return backup_inspector::backup_hash($data);
     }
 
     /**
      * @param string $hash
      * @param array $data
      * @param int $oldid
+     * @param bool $withusers Restore enrolments and user data (submissions) when the backup has them.
      * @return int
      */
-    protected function restore_from_hash(string $hash, array $data, int $oldid): int {
+    protected function restore_from_hash(string $hash, array $data, int $oldid, bool $withusers = false): int {
         global $USER, $DB;
 
         $mbz = $this->package->extract_content($hash);
@@ -181,6 +187,7 @@ class course_importer {
             throw new \moodle_exception('error:restorefailed', 'tool_centricmigrate', '', 'extract');
         }
         $this->inject_package_files($tempdir, $oldid);
+        $withusers = $withusers && backup_inspector::backup_has_userdata($tempdir . '/moodle_backup.xml');
 
         $fullname = (string)xml::value($data['fullname'] ?? 'Imported course');
         $shortname = $this->unique_shortname((string)xml::value($data['shortname'] ?? ''), $oldid);
@@ -207,7 +214,11 @@ class course_importer {
             }
 
             $plan = $rc->get_plan();
-            $this->disable_restore_users($plan);
+            if ($withusers) {
+                $this->enable_restore_users($plan);
+            } else {
+                $this->disable_restore_users($plan);
+            }
 
             $precheck = $rc->execute_precheck();
             if ($precheck === false) {
@@ -235,7 +246,49 @@ class course_importer {
         $DB->update_record('course', $course);
         rebuild_course_cache($courseid, true);
 
+        if ($withusers) {
+            $this->job->log('info', get_string('log:coursesubmissions', 'tool_centricmigrate', [
+                'shortname' => $shortname,
+                'count' => $this->count_submissions($courseid),
+            ]), 'course', $oldid);
+        }
+
         return $courseid;
+    }
+
+    /**
+     * Restore enrolled users and their activity data (assignment submissions) from the backup.
+     *
+     * @param \restore_plan $plan
+     */
+    protected function enable_restore_users(\restore_plan $plan): void {
+        foreach (['users' => true, 'anonymize' => false] as $name => $value) {
+            if (!$plan->setting_exists($name)) {
+                continue;
+            }
+            try {
+                $plan->get_setting($name)->set_value($value);
+            } catch (\Throwable $e) {
+                // Locked by the backup; keep the backup value.
+            }
+        }
+        $this->enable_restore_files($plan);
+    }
+
+    /**
+     * Submitted assignment submissions (latest attempt) in a course.
+     *
+     * @param int $courseid
+     * @return int
+     */
+    protected function count_submissions(int $courseid): int {
+        global $DB;
+
+        return (int)$DB->count_records_sql("SELECT COUNT(1)
+                                              FROM {assign_submission} s
+                                              JOIN {assign} a ON a.id = s.assignment
+                                             WHERE a.course = :courseid AND s.latest = 1 AND s.status = :status",
+            ['courseid' => $courseid, 'status' => 'submitted']);
     }
 
     /**

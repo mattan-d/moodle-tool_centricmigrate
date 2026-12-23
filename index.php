@@ -8,6 +8,7 @@ require_once($CFG->libdir . '/filelib.php');
 use tool_centricmigrate\form\confirm_form;
 use tool_centricmigrate\form\upload_form;
 use tool_centricmigrate\job;
+use tool_centricmigrate\local\backup_inspector;
 use tool_centricmigrate\local\program_importer;
 use tool_centricmigrate\package;
 use tool_centricmigrate\processor;
@@ -122,9 +123,10 @@ if ($jobid) {
     require_user_key_match($job);
     $package = new package($job->get_package_path());
     $summary = $package->summarize();
+    $backups = !empty($summary['courses']) ? (new backup_inspector($package))->inspect_package() : null;
     $package->close();
 
-    $confirmform = new confirm_form(null, ['jobid' => $jobid, 'summary' => $summary]);
+    $confirmform = new confirm_form(null, ['jobid' => $jobid, 'summary' => $summary, 'backups' => $backups]);
     if ($confirmform->is_cancelled()) {
         redirect(new moodle_url('/admin/tool/centricmigrate/index.php'));
     }
@@ -138,6 +140,7 @@ if ($jobid) {
             'importcategories' => (int)($confirmdata->importcategories ?? 0),
             'importcourses' => (int)($confirmdata->importcourses ?? 0),
             'coursecategory' => (int)($confirmdata->coursecategory ?? 0),
+            'restoreuserdata' => (int)($confirmdata->restoreuserdata ?? 0),
             'importprograms' => (int)($confirmdata->importprograms ?? 0),
             'importprogramusers' => (int)($confirmdata->importprogramusers ?? 0),
             'enrolprogramusers' => (int)($confirmdata->enrolprogramusers ?? 0),
@@ -153,7 +156,10 @@ if ($jobid) {
 
     echo $OUTPUT->header();
     echo $OUTPUT->heading(get_string('previewheading', 'tool_centricmigrate'));
-    echo render_package_preview($summary);
+    echo render_package_preview($summary, $backups);
+    if ($backups) {
+        echo render_backup_preview($backups);
+    }
     $confirmform->display();
     echo $OUTPUT->footer();
     exit;
@@ -236,9 +242,10 @@ function require_user_key_match(job $job): void {
 
 /**
  * @param array $summary
+ * @param array|null $backups backup_inspector::inspect_package()
  * @return string
  */
-function render_package_preview(array $summary): string {
+function render_package_preview(array $summary, ?array $backups = null): string {
     $iscsv = ($summary['format'] ?? '') === package::FORMAT_CSV;
     $table = new html_table();
     $table->attributes['class'] = 'generaltable tool-centricmigrate-preview';
@@ -259,6 +266,10 @@ function render_package_preview(array $summary): string {
     $table->data[] = [get_string('countcohorts', 'tool_centricmigrate'), $summary['cohorts']];
     $table->data[] = [get_string('countcohortmembers', 'tool_centricmigrate'), $summary['cohortmembers']];
     $table->data[] = [get_string('countcourses', 'tool_centricmigrate'), $summary['courses']];
+    if ($backups) {
+        $table->data[] = [get_string('countassignments', 'tool_centricmigrate'), (int)$backups['totals']['assignments']];
+        $table->data[] = [get_string('countsubmissions', 'tool_centricmigrate'), (int)$backups['totals']['submissions']];
+    }
     $table->data[] = [get_string('countprograms', 'tool_centricmigrate'), $summary['programs']];
     $table->data[] = [get_string('countprogramusers', 'tool_centricmigrate'), $summary['programusers']];
     $table->data[] = [
@@ -272,6 +283,63 @@ function render_package_preview(array $summary): string {
     if (($summary['programs'] || $summary['programusers']) && !program_importer::is_available()) {
         $html .= html_writer::div(get_string('localprogrammissing', 'tool_centricmigrate'), 'alert alert-warning');
     }
+    return $html;
+}
+
+/**
+ * Assignments and submissions found in each course backup.
+ *
+ * @param array $backups backup_inspector::inspect_package()
+ * @return string
+ */
+function render_backup_preview(array $backups): string {
+    $totals = $backups['totals'];
+    $html = html_writer::tag('h3', get_string('backupsubmissions', 'tool_centricmigrate'));
+    if (empty($totals['withuserdata'])) {
+        $html .= html_writer::div(get_string('backupnouserdata', 'tool_centricmigrate'), 'alert alert-warning');
+    } else if ($totals['withuserdata'] < $totals['courses']) {
+        $html .= html_writer::div(get_string('backupsomeuserdata', 'tool_centricmigrate', (object)$totals), 'alert alert-info');
+    }
+
+    $yes = get_string('yes');
+    $no = get_string('no');
+    $table = new html_table();
+    $table->attributes['class'] = 'generaltable tool-centricmigrate-backups';
+    $table->head = [
+        get_string('course'),
+        get_string('backupuserdata', 'tool_centricmigrate'),
+        get_string('assignment', 'tool_centricmigrate'),
+        get_string('submissions', 'tool_centricmigrate'),
+    ];
+    $table->align = ['', '', '', 'center'];
+    foreach ($backups['courses'] as $course) {
+        $name = html_writer::tag('strong', s($course['fullname'])) .
+            html_writer::div(s($course['shortname']), 'text-muted small');
+        if (empty($course['hasbackup'])) {
+            $table->data[] = [$name, '—', html_writer::span(get_string('backupmissing', 'tool_centricmigrate'), 'text-danger'), ''];
+            continue;
+        }
+        $userdata = $course['userdata'] ? html_writer::span($yes, 'badge bg-success text-white')
+            : html_writer::span($no, 'badge bg-secondary text-white');
+        if (empty($course['assignments'])) {
+            $table->data[] = [$name, $userdata, html_writer::span(get_string('noassignments', 'tool_centricmigrate'), 'text-muted'), ''];
+            continue;
+        }
+        foreach ($course['assignments'] as $index => $assignment) {
+            $count = (int)$assignment['submissions'];
+            if (!empty($assignment['drafts'])) {
+                $count .= html_writer::div(get_string('draftsubmissions', 'tool_centricmigrate', (int)$assignment['drafts']),
+                    'text-muted small');
+            }
+            $table->data[] = [
+                $index === 0 ? $name : '',
+                $index === 0 ? $userdata : '',
+                s($assignment['name']),
+                $count,
+            ];
+        }
+    }
+    $html .= html_writer::table($table);
     return $html;
 }
 

@@ -66,6 +66,15 @@ class confirm_form extends \moodleform {
             $mform->addElement('select', 'coursecategory',
                 get_string('coursecategory', 'tool_centricmigrate'), $categories);
             $mform->setDefault('coursecategory', \core_course_category::get_default()->id);
+
+            $backups = $this->_customdata['backups']['totals'] ?? [];
+            if (!empty($backups['withuserdata'])) {
+                $mform->addElement('advcheckbox', 'restoreuserdata',
+                    get_string('restoreuserdata', 'tool_centricmigrate'));
+                $mform->setDefault('restoreuserdata', 1);
+                $mform->addHelpButton('restoreuserdata', 'restoreuserdata', 'tool_centricmigrate');
+                $mform->disabledIf('restoreuserdata', 'importcourses', 'notchecked');
+            }
         }
 
         $hasprograms = !empty($summary['programs']) || !empty($summary['programusers']);
